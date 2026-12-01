@@ -1505,9 +1505,9 @@
 
                 <!-- SECTION C: TARIFFS -->
                 <div id="admin-sec-tariffs" class="hidden space-y-3">
-                    <div class="flex items-center justify-between">
-                        <span class="text-xs text-gray-400">Ханш өөрчлөөд хадгална уу</span>
-                        <button onclick="saveTariffChanges()" class="px-3 py-1.5 rounded-lg bg-amber-600 text-gray-950 font-bold text-xs">
+                    <div class="sticky top-14 z-20 bg-dark-950/95 backdrop-blur-md py-2 -mx-1 px-1 flex items-center justify-between border-b border-dark-800/80">
+                        <span id="tariffs-save-hint" class="text-xs text-gray-400">Ханш өөрчлөөд хадгална уу</span>
+                        <button id="btn-save-tariffs" type="button" onclick="saveTariffChanges()" class="px-4 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 active:scale-95 text-gray-950 font-bold text-xs shadow-md shadow-amber-600/20 transition-all">
                             Хадгалах
                         </button>
                     </div>
@@ -3952,24 +3952,8 @@
                     }
                 });
             }
-                        // Force update tariffs to official 11/18 price list
             if (data && data.tariffs) {
                 data.tariffs.forEach(t => {
-                    if (t.dancer_type === 'Үндсэн') {
-                        if (t.item_key === 'tip') t.rate = 15000;
-                        if (t.item_key === 'wine_reg') t.rate = 110000;
-                        if (t.item_key === 'wine_exp') t.rate = 180000;
-                        if (t.item_key === 'sit_reg') t.rate = 70000;
-                        if (t.item_key === 'sit_drink') t.rate = 130000;
-                        if (t.item_key === 'taxi') t.rate = 40000;
-                    } else if (t.dancer_type === 'Халтуур') {
-                        if (t.item_key === 'tip') t.rate = 15000;
-                        if (t.item_key === 'wine_reg') t.rate = 90000;
-                        if (t.item_key === 'wine_exp') t.rate = 130000;
-                        if (t.item_key === 'sit_reg') t.rate = 50000;
-                        if (t.item_key === 'sit_drink') t.rate = 110000;
-                        if (t.item_key === 'taxi') t.rate = 40000;
-                    }
                     if (t.item_key === 'extra') t.item_name = 'Extra';
                 });
             }
@@ -4041,8 +4025,7 @@
                 'id', 'club_id', 'name', 'role', 'bank_account', 'phone', 'is_active', 'created_at'
             ],
             'tariffs': [
-                'id', 'club_id', 'dancer_type', 'item_key', 'service_key', 'item_name',
-                'service_name', 'rate', 'updated_at'
+                'id', 'club_id', 'dancer_type', 'service_key', 'service_name', 'rate'
             ],
             'users': [
                 'id', 'username', 'password', 'name', 'role', 'club_id', 'club_code', 'is_blocked'
@@ -4340,6 +4323,10 @@
                 }
             }
 
+            if (table === 'tariffs' && payload.new) {
+                normalizeTariff(payload.new);
+            }
+
             if (payload.eventType === 'INSERT') {
                 const exists = store[table].some(x => String(x.id) === String(payload.new.id));
                 if (!exists) {
@@ -4376,7 +4363,11 @@
             if (typeof renderOrderManagersAdminTable === 'function') renderOrderManagersAdminTable();
                     if (typeof renderOrderManagersAdminTable === 'function') renderOrderManagersAdminTable();
                 }
-                if (activeAdminSubtab === 'tariffs' && typeof renderTariffs === 'function') renderTariffs();
+                if (activeAdminSubtab === 'tariffs' && typeof renderTariffs === 'function') {
+                    const isEditingTariff = (typeof tariffsDirty !== 'undefined' && tariffsDirty) ||
+                        (document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('tariff-rate-input'));
+                    if (!isEditingTariff) renderTariffs();
+                }
                 if (activeAdminSubtab === 'users') {
                     if (typeof renderUsersTable === 'function') renderUsersTable();
                     if (typeof renderEmployeesAdminTable === 'function') renderEmployeesAdminTable();
@@ -9159,10 +9150,27 @@
         }
 
         // ================= TARIFFS =================
+        let tariffsDirty = false;
+
+        function markTariffsDirty() {
+            tariffsDirty = true;
+            const hint = document.getElementById('tariffs-save-hint');
+            if (hint) {
+                hint.textContent = 'Өөрчлөлт оруулсан — Хадгалах товч дарна уу';
+                hint.className = 'text-xs text-amber-400 font-medium';
+            }
+        }
+
         function renderTariffs() {
             const grid = document.getElementById('tariffs-grid');
             if (!grid) return;
             grid.innerHTML = '';
+            tariffsDirty = false;
+            const hint = document.getElementById('tariffs-save-hint');
+            if (hint) {
+                hint.textContent = 'Ханш өөрчлөөд хадгална уу';
+                hint.className = 'text-xs text-gray-400';
+            }
 
             const itemOrder = ['tip', 'wine_reg', 'wine_exp', 'sit_reg', 'sit_drink', 'extra', 'taxi'];
             const defaultNames = {
@@ -9197,7 +9205,8 @@
                             <div class="flex items-center justify-between gap-2 text-xs py-0.5">
                                 <span class="text-gray-300 text-[11px]">${name}</span>
                                 <div class="flex items-center gap-1 shrink-0">
-                                    <input type="number" step="5000" data-tariff-id="${t.id}" value="${t.rate}"
+                                    <input type="number" inputmode="numeric" step="1000" min="0" data-tariff-id="${t.id}" value="${t.rate}"
+                                        oninput="markTariffsDirty()"
                                         class="tariff-rate-input w-24 bg-dark-950 border border-dark-700 rounded px-2 py-1 text-right font-mono font-bold text-amber-400 focus:outline-none focus:border-amber-500 text-xs">
                                     <span class="text-gray-500 font-mono text-[11px]">₮</span>
                                 </div>
@@ -9240,35 +9249,65 @@
             });
         }
 
-        function saveTariffChanges() {
-            const inputs = document.querySelectorAll('.tariff-rate-input');
-            inputs.forEach(inp => {
-                const tid = parseInt(inp.dataset.tariffId);
-                const t = (store.tariffs || []).find(x => x.id === tid);
-                if (t) {
-                    t.rate = parseInt(inp.value || 0);
-                    normalizeTariff(t);
-                }
-            });
-
-            saveStoredData(store);
-            if (supabaseClient && Array.isArray(store.tariffs)) {
-                const dbTariffs = store.tariffs.map(t => ({
-                    id: t.id,
-                    club_id: t.club_id,
-                    dancer_type: t.dancer_type,
-                    service_key: t.service_key || t.item_key,
-                    service_name: (t.service_key === 'extra' || t.item_key === 'extra') ? 'Extra' : (t.service_name || t.item_name),
-                    rate: t.rate
-                }));
-                supabaseClient.from('tariffs').upsert(dbTariffs).then(({ error }) => {
-                    if (error) console.warn('Supabase tariffs upsert error:', error);
-                }).catch(console.error);
+        async function saveTariffChanges() {
+            const btn = document.getElementById('btn-save-tariffs');
+            if (btn) {
+                btn.disabled = true;
+                btn.textContent = 'Хадгалж байна...';
             }
-            showToast('Ханш амжилттай хадгалагдлаа!');
-            const dtype = selectedDancer ? (selectedDancer.dancer_type || 'Үндсэн') : 'Үндсэн';
-            updateRateLabels(dtype);
-            calculateEntryTotal();
+
+            try {
+                const inputs = document.querySelectorAll('.tariff-rate-input');
+                const updatedRows = [];
+                inputs.forEach(inp => {
+                    const tid = inp.dataset.tariffId;
+                    const newRate = Math.max(0, parseInt(inp.value || 0, 10) || 0);
+                    const t = (store.tariffs || []).find(x => String(x.id) === String(tid));
+                    if (t) {
+                        t.rate = newRate;
+                        normalizeTariff(t);
+                        updatedRows.push({
+                            id: t.id,
+                            club_id: t.club_id,
+                            dancer_type: t.dancer_type,
+                            service_key: t.service_key || t.item_key,
+                            service_name: (t.service_key === 'extra' || t.item_key === 'extra') ? 'Extra' : (t.service_name || t.item_name),
+                            rate: t.rate
+                        });
+                    }
+                });
+
+                saveStoredData(store);
+
+                if (supabaseClient && updatedRows.length > 0) {
+                    const { error } = await supabaseClient.from('tariffs').upsert(updatedRows);
+                    if (error) {
+                        console.error('Supabase tariffs upsert error:', error);
+                        showToast('Үүлэн санд ханш хадгалахад алдаа гарлаа: ' + (error.message || 'Серверийн алдаа'), true, 'Алдаа');
+                        return;
+                    }
+                }
+
+                tariffsDirty = false;
+                const hint = document.getElementById('tariffs-save-hint');
+                if (hint) {
+                    hint.textContent = 'Ханш амжилттай хадгалагдлаа';
+                    hint.className = 'text-xs text-emerald-400 font-medium';
+                }
+                playFeedback('success');
+                showToast('Ханш амжилттай хадгалагдлаа!');
+                const dtype = selectedDancer ? (selectedDancer.dancer_type || 'Үндсэн') : 'Үндсэн';
+                updateRateLabels(dtype);
+                calculateEntryTotal();
+            } catch (err) {
+                console.error('saveTariffChanges error:', err);
+                showToast('Ханш хадгалахад алдаа гарлаа: ' + (err.message || err), true, 'Алдаа');
+            } finally {
+                if (btn) {
+                    btn.disabled = false;
+                    btn.textContent = 'Хадгалах';
+                }
+            }
         }
 
         // ================= USERS & PERMISSIONS MANAGEMENT (ADMIN) =================
