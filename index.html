@@ -1853,6 +1853,7 @@
                         <option value="Бармен">Бармен (Bartender)</option>
                         <option value="Зөөгч">Зөөгч (Waiter/Waitress)</option>
                         <option value="Менежер">Менежер (Manager)</option>
+                        <option value="Захиалгын менежер">Захиалгын менежер (Order Manager)</option>
                         <option value="Хамгаалагч">Хамгаалагч (Security)</option>
                         <option value="Ресепшн">Ресепшн (Receptionist)</option>
                         <option value="Цэвэрлэгч">Цэвэрлэгч (Cleaner)</option>
@@ -3829,6 +3830,87 @@
             return data;
         }
 
+        function syncEmployeesAndOrderManagers(data) {
+            if (!data) return;
+            if (!Array.isArray(data.employees)) data.employees = [];
+            if (!Array.isArray(data.order_managers)) data.order_managers = [];
+
+            // Ensure any order_manager not in employees is also represented in employees
+            data.order_managers.forEach(m => {
+                if (!m || m.is_active === 0) return;
+                const exists = data.employees.some(e => String(e.id) === String(m.id));
+                if (!exists) {
+                    data.employees.push({
+                        id: m.id,
+                        club_id: null,
+                        name: m.name,
+                        role: m.role || 'Захиалгын менежер',
+                        bank_account: m.bank_account,
+                        phone: m.phone,
+                        is_active: m.is_active !== undefined ? m.is_active : 1,
+                        created_at: m.created_at || new Date().toISOString()
+                    });
+                }
+            });
+
+            // Rebuild order_managers from active employees with manager roles (plus any kept active order_managers)
+            const syncedManagers = [];
+            const seenIds = new Set();
+            data.employees.forEach(emp => {
+                if (!emp || emp.is_active === 0) return;
+                if (emp.role === 'Захиалгын менежер' || emp.role === 'Менежер') {
+                    seenIds.add(String(emp.id));
+                    syncedManagers.push({
+                        id: emp.id,
+                        name: emp.name,
+                        bank_account: emp.bank_account,
+                        phone: emp.phone,
+                        role: emp.role,
+                        is_active: 1,
+                        created_at: emp.created_at || new Date().toISOString()
+                    });
+                }
+            });
+            data.order_managers = syncedManagers;
+        }
+
+        function findDuplicateEmployee(name, bankAcc, phone, excludeId = null) {
+            const cleanName = (name || '').trim().toLowerCase();
+            const cleanAcc = (bankAcc || '').replace(/\s+/g, '').toUpperCase();
+            const cleanPhone = (phone || '').replace(/[^0-9]/g, '');
+
+            const pool = [...(store.employees || []), ...(store.order_managers || [])];
+            const uniqueActive = [];
+            const seen = new Set();
+            pool.forEach(p => {
+                if (!p || p.is_active === 0) return;
+                if (excludeId && String(p.id) === String(excludeId)) return;
+                const sid = String(p.id);
+                if (seen.has(sid)) return;
+                seen.add(sid);
+                uniqueActive.push(p);
+            });
+
+            const dupName = uniqueActive.find(p => (p.name || '').trim().toLowerCase() === cleanName);
+            if (dupName) return { field: 'name', existing: dupName };
+
+            const dupBank = uniqueActive.find(p => {
+                const pAcc = (p.bank_account || '').replace(/\s+/g, '').toUpperCase();
+                return pAcc && cleanAcc && pAcc === cleanAcc;
+            });
+            if (dupBank) return { field: 'bank', existing: dupBank };
+
+            if (cleanPhone) {
+                const dupPhone = uniqueActive.find(p => {
+                    const pPhone = (p.phone || '').toString().replace(/[^0-9]/g, '');
+                    return pPhone && cleanPhone && pPhone === cleanPhone;
+                });
+                if (dupPhone) return { field: 'phone', existing: dupPhone };
+            }
+
+            return null;
+        }
+
         function normalizeTariff(t) {
             if (!t) return t;
             const key = t.service_key || t.item_key || '';
@@ -3898,22 +3980,7 @@
             if (!data.order_managers) {
                 data.order_managers = window.INITIAL_DATA?.order_managers || [];
             }
-            if (data.employees && Array.isArray(data.employees)) {
-                data.employees.forEach(emp => {
-                    if (emp.role === 'Захиалгын менежер' && emp.is_active !== 0) {
-                        if (!data.order_managers.some(m => String(m.id) === String(emp.id))) {
-                            data.order_managers.push({
-                                id: emp.id,
-                                name: emp.name,
-                                bank_account: emp.bank_account,
-                                phone: emp.phone,
-                                is_active: emp.is_active !== undefined ? emp.is_active : 1,
-                                created_at: emp.created_at || new Date().toISOString()
-                            });
-                        }
-                    }
-                });
-            }
+            syncEmployeesAndOrderManagers(data);
             if (data.records && Array.isArray(data.records)) {
                 data.records.forEach(r => {
                     if (r && r.note) {
@@ -4238,6 +4305,7 @@
                     const { data: empsList } = await supabaseClient.from('employees').select('*').order('name', { ascending: true });
                     if (empsList && empsList.length > 0 && JSON.stringify(empsList) !== JSON.stringify(store.employees)) {
                         store.employees = empsList;
+                        syncEmployeesAndOrderManagers(store);
                         changed = true;
                     }
                 } catch (e) {}
@@ -4344,6 +4412,10 @@
                 if (oldId) {
                     store[table] = store[table].filter(x => String(x.id) !== String(oldId));
                 }
+            }
+
+            if (table === 'employees') {
+                syncEmployeesAndOrderManagers(store);
             }
 
             saveStoredData(store);
@@ -6484,24 +6556,50 @@
             if (kwInput) kwInput.blur();
         }
 
+        function getOrderManagerPickerPool() {
+            const pool = [];
+            const seen = new Set();
+            const addItem = (item) => {
+                if (!item || item.is_active === 0) return;
+                const sid = String(item.id);
+                if (seen.has(sid)) return;
+                seen.add(sid);
+                pool.push(item);
+            };
+            (store.order_managers || []).forEach(addItem);
+            (store.employees || []).forEach(addItem);
+            return pool;
+        }
+
         function renderOrderManagerSearchResults() {
             const listEl = document.getElementById('order-manager-search-results');
             if (!listEl) return;
             const kw = (document.getElementById('order-manager-search-kw')?.value || '').trim().toLowerCase();
 
-            let filtered = (store.order_managers || []).filter(m => m.is_active !== 0);
+            let filtered = getOrderManagerPickerPool();
 
             if (kw) {
                 filtered = filtered.filter(m => {
                     const name = (m.name || '').toLowerCase();
                     const bank = (m.bank_account || '').toLowerCase();
                     const ph = (m.phone || '').toLowerCase();
-                    return name.includes(kw) || bank.includes(kw) || ph.includes(kw);
+                    const role = (m.role || '').toLowerCase();
+                    return name.includes(kw) || bank.includes(kw) || ph.includes(kw) || role.includes(kw);
                 });
             }
 
-            // Sort alphabetical by name
-            filtered.sort((a, b) => (a.name || '').localeCompare(b.name || '', 'mn'));
+            // Sort: Захиалгын менежер & Менежер first, then alphabetical by name
+            const rolePriority = (r) => {
+                if (r === 'Захиалгын менежер') return 0;
+                if (r === 'Менежер') return 1;
+                return 2;
+            };
+            filtered.sort((a, b) => {
+                const pa = rolePriority(a.role);
+                const pb = rolePriority(b.role);
+                if (pa !== pb) return pa - pb;
+                return (a.name || '').localeCompare(b.name || '', 'mn');
+            });
 
             if (filtered.length === 0) {
                 listEl.innerHTML = `
@@ -6523,6 +6621,11 @@
 
             listEl.innerHTML = filtered.map((m, idx) => {
                 const isSel = String(m.id) === String(curSelectedId);
+                const roleLabel = m.role || 'Захиалгын менежер';
+                const isMgr = roleLabel === 'Захиалгын менежер' || roleLabel === 'Менежер';
+                const badgeCls = isMgr
+                    ? 'bg-cyan-950/70 text-cyan-300 border-cyan-800/60'
+                    : 'bg-dark-800 text-gray-300 border-dark-700';
 
                 return `
                     <div onclick="selectOrderManagerFromPicker(${m.id})"
@@ -6534,7 +6637,7 @@
                             <div class="min-w-0 flex-1">
                                 <div class="flex items-center gap-1.5 flex-wrap">
                                     <span class="font-bold text-sm text-gray-100">${m.name}</span>
-                                    <span class="text-[9px] px-1.5 py-0.5 rounded bg-cyan-950/70 text-cyan-300 font-semibold border border-cyan-800/60">Захиалгын менежер</span>
+                                    <span class="text-[9px] px-1.5 py-0.5 rounded font-semibold border ${badgeCls}">${roleLabel}</span>
                                 </div>
                                 <div class="text-[11px] text-gray-400 font-mono mt-0.5 flex items-center gap-1.5 truncate">
                                     <span class="text-cyan-400/90 font-bold">${m.bank_account || '-'}</span>
@@ -6559,7 +6662,7 @@
         }
 
         function selectOrderManager(managerId) {
-            const manager = (store.order_managers || []).find(m => String(m.id) === String(managerId));
+            const manager = getOrderManagerPickerPool().find(m => String(m.id) === String(managerId));
             const idInput = document.getElementById('bar_order_manager_selected_id');
             const nameInput = document.getElementById('bar_order_manager_name');
             const bankInput = document.getElementById('bar_order_manager_bank');
@@ -6580,7 +6683,8 @@
             if (phoneInput) phoneInput.value = manager.phone || '';
 
             if (titleEl) {
-                titleEl.innerHTML = `<span class="text-white font-bold">${manager.name}</span> <span class="text-[10px] px-1.5 py-0.2 rounded font-semibold bg-cyan-950/80 text-cyan-300 border border-cyan-800/60">Менежер</span>`;
+                const badgeText = manager.role || 'Менежер';
+                titleEl.innerHTML = `<span class="text-white font-bold">${manager.name}</span> <span class="text-[10px] px-1.5 py-0.2 rounded font-semibold bg-cyan-950/80 text-cyan-300 border border-cyan-800/60">${badgeText}</span>`;
             }
             if (subEl) {
                 subEl.innerHTML = `Данс: <span class="text-cyan-400 font-bold">${manager.bank_account || '-'}</span> • 📞 ${manager.phone || '-'}`;
@@ -6720,6 +6824,23 @@
             if (!store.order_managers) store.order_managers = [];
             if (!store.employees) store.employees = [];
 
+            const dup = findDuplicateEmployee(name, bankAcc, phone, id);
+            if (dup) {
+                const ex = dup.existing;
+                const roleTag = ex.role ? ` (${ex.role})` : '';
+                if (dup.field === 'name') {
+                    showError(`"${name}" нэртэй ажилтан${roleTag} системд аль хэдийн бүртгэгдсэн байна! Жагсаалтаас шууд хайж сонгоно уу.`);
+                    highlightField('modal-order-manager-name');
+                } else if (dup.field === 'bank') {
+                    showError(`"${bankAcc}" дансны дугаартай ажилтан (${ex.name}${roleTag}) аль хэдийн бүртгэгдсэн байна! Жагсаалтаас шууд хайж сонгоно уу.`);
+                    highlightField('modal-order-manager-bankacc');
+                } else {
+                    showError(`"${phone}" утасны дугаартай ажилтан (${ex.name}${roleTag}) аль хэдийн бүртгэгдсэн байна! Жагсаалтаас шууд хайж сонгоно уу.`);
+                    highlightField('modal-order-manager-phone');
+                }
+                return;
+            }
+
             let targetId = null;
             let targetManager = null;
             if (id) {
@@ -6737,13 +6858,15 @@
                     emp.name = name;
                     emp.bank_account = bankAcc;
                     emp.phone = phone;
-                    emp.role = 'Захиалгын менежер';
+                    if (!emp.role) emp.role = 'Захиалгын менежер';
+                    targetManager = emp;
                 }
                 showToast(`${name} менежерийн мэдээлэл шинэчлэгдлээ`);
             } else {
                 targetId = Date.now();
                 targetManager = {
                     id: targetId,
+                    club_id: null,
                     name: name,
                     bank_account: bankAcc,
                     phone: phone,
@@ -6751,11 +6874,11 @@
                     is_active: 1,
                     created_at: new Date().toISOString()
                 };
-                store.order_managers.push(targetManager);
                 store.employees.push({ ...targetManager });
                 showToast(`${name} менежер амжилттай бүртгэгдлээ`);
             }
 
+            syncEmployeesAndOrderManagers(store);
             saveStoredData(store);
             closeOrderManagerModal();
 
@@ -6767,6 +6890,15 @@
             }
             if (typeof renderOrderManagersAdminTable === 'function') {
                 renderOrderManagersAdminTable();
+            }
+            if (typeof populateEmployeeSelect === 'function') {
+                populateEmployeeSelect();
+            }
+            if (typeof renderEmployeeSearchResults === 'function') {
+                renderEmployeeSearchResults();
+            }
+            if (typeof renderEmployeesAdminTable === 'function') {
+                renderEmployeesAdminTable();
             }
             playFeedback('success');
 
@@ -6793,6 +6925,7 @@
             const emp = (store.employees || []).find(e => String(e.id) === String(managerId));
             if (emp) emp.is_active = 0;
 
+            syncEmployeesAndOrderManagers(store);
             saveStoredData(store);
             if (supabaseClient) {
                 try {
@@ -6806,6 +6939,9 @@
             showToast(`${manager.name} менежер амжилттай хасагдлаа`, false, 'Устгагдлаа');
             if (typeof renderOrderManagerSearchResults === 'function') renderOrderManagerSearchResults();
             if (typeof renderOrderManagersAdminTable === 'function') renderOrderManagersAdminTable();
+            if (typeof populateEmployeeSelect === 'function') populateEmployeeSelect();
+            if (typeof renderEmployeeSearchResults === 'function') renderEmployeeSearchResults();
+            if (typeof renderEmployeesAdminTable === 'function') renderEmployeesAdminTable();
             if (String(document.getElementById('bar_order_manager_selected_id')?.value) === String(managerId)) {
                 clearSelectedOrderManager();
             }
@@ -7402,6 +7538,23 @@
 
             if (!store.employees) store.employees = [];
 
+            const dup = findDuplicateEmployee(name, bankAcc, phone, id);
+            if (dup) {
+                const ex = dup.existing;
+                const roleTag = ex.role ? ` (${ex.role})` : '';
+                if (dup.field === 'name') {
+                    showError(`"${name}" нэртэй ажилтан${roleTag} системд аль хэдийн бүртгэгдсэн байна! Жагсаалтаас шууд хайж сонгоно уу.`);
+                    highlightField('modal-employee-name');
+                } else if (dup.field === 'bank') {
+                    showError(`"${bankAcc}" дансны дугаартай ажилтан (${ex.name}${roleTag}) аль хэдийн бүртгэгдсэн байна! Дансны дугаараа шалгана уу.`);
+                    highlightField('modal-employee-bankacc');
+                } else {
+                    showError(`"${phone}" утасны дугаартай ажилтан (${ex.name}${roleTag}) аль хэдийн бүртгэгдсэн байна! Утасны дугаараа шалгана уу.`);
+                    highlightField('modal-employee-phone');
+                }
+                return;
+            }
+
             let targetId = null;
             let targetEmp = null;
             if (id) {
@@ -7431,7 +7584,8 @@
                 showToast(`${name} (${role}) ажилтан амжилттай бүртгэгдлээ`);
             }
 
-            // Always save stored data & close modal
+            // Always sync order_managers, save stored data & close modal
+            syncEmployeesAndOrderManagers(store);
             saveStoredData(store);
             closeEmployeeModal();
 
@@ -7446,6 +7600,12 @@
             }
             if (typeof renderEmployeeSearchResults === 'function') {
                 renderEmployeeSearchResults();
+            }
+            if (typeof renderOrderManagerSearchResults === 'function') {
+                renderOrderManagerSearchResults();
+            }
+            if (typeof renderOrderManagersAdminTable === 'function') {
+                renderOrderManagersAdminTable();
             }
             playFeedback('success');
 
@@ -7521,6 +7681,7 @@
             }
 
             emp.is_active = 0;
+            syncEmployeesAndOrderManagers(store);
             saveStoredData(store);
             if (supabaseClient) {
                 try {
@@ -7534,6 +7695,9 @@
             showToast(`${emp.name} ажилтан амжилттай хасагдлаа`, false, 'Устгагдлаа');
             renderEmployeesAdminTable();
             populateEmployeeSelect();
+            if (typeof renderEmployeeSearchResults === 'function') renderEmployeeSearchResults();
+            if (typeof renderOrderManagerSearchResults === 'function') renderOrderManagerSearchResults();
+            if (typeof renderOrderManagersAdminTable === 'function') renderOrderManagersAdminTable();
             if (String(document.getElementById('staff_tip_selected_id')?.value) === String(empId)) {
                 clearSelectedEmployee();
             }
