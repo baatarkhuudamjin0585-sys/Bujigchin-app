@@ -8534,6 +8534,32 @@
             });
         }
 
+        function formatExcelSheet(ws, textColIndices = [], numColIndices = [], colWidths = []) {
+            if (!ws || !ws['!ref']) return;
+            const range = XLSX.utils.decode_range(ws['!ref']);
+            for (let R = 4; R <= range.e.r; ++R) {
+                textColIndices.forEach(C => {
+                    const addr = XLSX.utils.encode_cell({ r: R, c: C });
+                    const cell = ws[addr];
+                    if (cell && cell.v !== undefined && cell.v !== null) {
+                        cell.t = 's';
+                        cell.v = String(cell.v);
+                        cell.z = '@';
+                    }
+                });
+                numColIndices.forEach(C => {
+                    const addr = XLSX.utils.encode_cell({ r: R, c: C });
+                    const cell = ws[addr];
+                    if (cell && typeof cell.v === 'number') {
+                        cell.z = '#,##0';
+                    }
+                });
+            }
+            if (colWidths.length > 0) {
+                ws['!cols'] = colWidths.map(w => ({ wch: w }));
+            }
+        }
+
         function exportToExcel() {
             const clubId = document.getElementById('report-club-filter').value;
             const startDate = document.getElementById('report-start-date').value;
@@ -8613,6 +8639,7 @@
 
             const wb = XLSX.utils.book_new();
             const ws = XLSX.utils.aoa_to_sheet(data);
+            formatExcelSheet(ws, [4], [12, 13, 14], [5, 14, 16, 22, 26, 10, 7, 7, 12, 12, 12, 14, 12, 12, 18]);
             XLSX.utils.book_append_sheet(wb, ws, "Салбар бүрээр (Бонус)");
 
             // Sheet 2: Consolidated by Dancer (Банкны шилжүүлэг хийх нэгдсэн жагсаалт)
@@ -8660,6 +8687,7 @@
                 ]);
             });
             const wsConsolidated = XLSX.utils.aoa_to_sheet(consolidatedData);
+            formatExcelSheet(wsConsolidated, [3], [7, 8], [5, 16, 22, 26, 10, 10, 28, 16, 20]);
             XLSX.utils.book_append_sheet(wb, wsConsolidated, "Банк шилжүүлэг (Нэгдсэн)");
 
             // Sheet 3: Taxi & PR Expenses
@@ -8718,6 +8746,7 @@
                 ]);
             });
             const ws2 = XLSX.utils.aoa_to_sheet(taxiPrSheetData);
+            formatExcelSheet(ws2, [5], [7], [5, 12, 14, 18, 24, 26, 22, 14, 26, 18]);
             XLSX.utils.book_append_sheet(wb, ws2, "Такси ба PR");
 
             // Sheet 4: Staff Tips (Ажилтны Tip)
@@ -8746,6 +8775,7 @@
                 ]);
             });
             const ws3 = XLSX.utils.aoa_to_sheet(staffTipSheetData);
+            formatExcelSheet(ws3, [5], [6], [5, 12, 14, 18, 20, 26, 16, 24, 18]);
             XLSX.utils.book_append_sheet(wb, ws3, "Ажилтны Tip");
 
             // Sheet 5: Detailed Penalties (Торгуулийн дэлгэрэнгүй бүртгэл)
@@ -8771,6 +8801,7 @@
                 ]);
             });
             const wsPenalty = XLSX.utils.aoa_to_sheet(penaltySheetData);
+            formatExcelSheet(wsPenalty, [5], [6], [5, 12, 14, 18, 22, 26, 16, 28, 18]);
             XLSX.utils.book_append_sheet(wb, wsPenalty, "Торгуулийн тайлан");
 
             const fileName = `Financial_Report_${new Date().toISOString().split('T')[0]}.xlsx`;
