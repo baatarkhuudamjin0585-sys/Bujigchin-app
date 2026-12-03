@@ -3913,6 +3913,7 @@
 
         function normalizeTariff(t) {
             if (!t) return t;
+            if (t.dancer_type === 'Туслах') t.dancer_type = 'Халтуур';
             const key = t.service_key || t.item_key || '';
             const defaultNames = {
                 tip: 'TIP (Тип)',
