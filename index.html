@@ -322,6 +322,23 @@
                     </div>
                 </div>
 
+                <!-- Past Date Read-Only Banner (for Bartender/Manager viewing past days) -->
+                <div id="past-date-readonly-banner" class="hidden p-2.5 rounded-xl bg-sky-950/60 border border-sky-500/50 flex items-center justify-between gap-2 text-xs shadow-md">
+                    <div class="flex items-center gap-2 text-sky-300 min-w-0">
+                        <i data-lucide="eye" class="w-4 h-4 text-sky-400 shrink-0"></i>
+                        <div class="min-w-0">
+                            <div class="font-bold flex items-center gap-1.5 flex-wrap">
+                                <span>Өмнөх өдрийн тайлан</span>
+                                <span class="text-[9px] px-1.5 py-0.2 rounded bg-sky-900/80 text-sky-300 font-mono font-bold">ЗӨВХӨН ХАРАХ</span>
+                            </div>
+                            <div id="past-date-readonly-details" class="text-[10px] text-gray-400 font-mono mt-0.5">Засварлах болон устгах эрхгүй</div>
+                        </div>
+                    </div>
+                    <button type="button" onclick="returnToCurrentShiftDate()" class="px-2.5 py-1.5 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500/30 font-bold text-[11px] shrink-0 transition-all active:scale-95">
+                        Өнөөдөр рүү буцах
+                    </button>
+                </div>
+
                 <!-- Bartender 4-Tab Navigation Bar -->
                 <div class="grid grid-cols-4 gap-1 bg-dark-900 border border-dark-800 p-1 rounded-xl text-xs shadow-sm">
                     <button type="button" id="bar-tab-btn-dancer" onclick="switchBartenderTab('dancer')"
@@ -4668,18 +4685,19 @@
                 currentClubId = store.clubs[0]?.id || 1;
 
                 dateInput.disabled = false;
+                dateInput.removeAttribute('max');
                 dateInput.classList.remove('opacity-60', 'cursor-not-allowed');
                 if (dateLockBadge) dateLockBadge.classList.add('hidden');
             } else {
-                // Bartender or Manager: ONLY bartender tab, branch locked, date strictly locked to active shift date
+                // Bartender or Manager: ONLY bartender tab, branch locked, can view past dates (read-only) up to active shift date
                 adminTabs.classList.add('hidden');
                 currentClubId = parseInt(user.club_id) || 1;
                 clubSelectLabel.textContent = 'Таны харьяа салбар:';
 
-                // Bartender is locked strictly to active business shift date (cutoff 12:00 noon)
                 dateInput.value = shiftDateStr;
-                dateInput.disabled = true;
-                dateInput.classList.add('opacity-60', 'cursor-not-allowed');
+                dateInput.max = shiftDateStr;
+                dateInput.disabled = false;
+                dateInput.classList.remove('opacity-60', 'cursor-not-allowed');
                 if (dateLockBadge) dateLockBadge.classList.remove('hidden');
             }
 
@@ -4810,13 +4828,34 @@
             }
         }
 
+        function isBartenderViewingPastDate(dateStr) {
+            if (!currentUser || currentUser.role === 'admin') return false;
+            return dateStr !== getBusinessDateStr();
+        }
+
+        function guardBartenderActiveDate(entryDate) {
+            if (isBartenderViewingPastDate(entryDate)) {
+                showToast('Өмнөх өдрийн бүртгэл дээр зөвхөн харах эрхтэй! Шинэ бүртгэл нэмэх бол өнөөдрийн ээлжийн огноо руу шилжинэ үү.', true, 'Зөвхөн харах горим');
+                return false;
+            }
+            return true;
+        }
+
+        function returnToCurrentShiftDate() {
+            const dateInput = document.getElementById('bar-date-input');
+            if (dateInput) {
+                dateInput.value = getBusinessDateStr();
+                onClubOrDateChange();
+            }
+        }
+
         function onClubOrDateChange() {
             const shiftDateStr = getBusinessDateStr();
             const dateInput = document.getElementById('bar-date-input');
-            if (currentUser && currentUser.role === 'bartender') {
-                if (dateInput.value !== shiftDateStr) {
+            if (currentUser && currentUser.role !== 'admin') {
+                if (!dateInput.value || dateInput.value > shiftDateStr) {
                     dateInput.value = shiftDateStr;
-                    showToast('Бармен зөвхөн одоогийн идэвхтэй ээлжийн огноогоор бүртгэл хийх эрхтэй');
+                    showToast('Ирээдүйн огноо сонгох боломжгүй! Одоогийн ээлжийн огноо руу шилжлээ.', true);
                 }
             }
             updateBarDancerSelect();
@@ -5236,9 +5275,9 @@
                 return;
             }
 
-            // Strict date rule: Bartenders can ONLY record for the active business shift
-            if (currentUser && currentUser.role === 'bartender') {
-                recordDate = shiftDateStr;
+            // Strict date rule: Bartenders/Managers can only create records on the active business shift date
+            if (!guardBartenderActiveDate(recordDate)) {
+                return;
             }
 
             if (currentUser && currentUser.role === 'bartender' && isShiftLocked(currentClubId, recordDate)) {
@@ -5570,10 +5609,33 @@
             const banner = document.getElementById('shift-lock-banner');
             const bannerDetails = document.getElementById('shift-lock-banner-details');
             const adminUnlockWrap = document.getElementById('shift-admin-unlock-btn-wrap');
+            const pastBanner = document.getElementById('past-date-readonly-banner');
+            const pastDetails = document.getElementById('past-date-readonly-details');
+            const dateLockBadge = document.getElementById('bar-date-lock-badge');
             const btnSticky = document.getElementById('btn-submit-shift-sticky');
             const btnList = document.getElementById('btn-submit-shift-list');
 
+            const isPastReadOnly = isBartenderViewingPastDate(date);
             const submission = isLocked ? getShiftSubmission(clubId, date) : null;
+
+            if (dateLockBadge && currentUser && currentUser.role !== 'admin') {
+                if (isPastReadOnly) {
+                    dateLockBadge.textContent = '👁️ Зөвхөн харах';
+                    dateLockBadge.className = 'text-[10px] text-sky-400 font-mono bg-sky-500/10 px-1.5 py-0.5 rounded border border-sky-500/30';
+                } else {
+                    dateLockBadge.textContent = '🔒 Ээлж';
+                    dateLockBadge.className = 'text-[10px] text-amber-400 font-mono bg-amber-500/10 px-1.5 py-0.5 rounded border border-amber-500/20';
+                }
+            }
+
+            if (pastBanner) {
+                if (isPastReadOnly) {
+                    pastBanner.classList.remove('hidden');
+                    if (pastDetails) pastDetails.textContent = `${date} өдрийн тайлан — Засварлах болон устгах эрхгүй`;
+                } else {
+                    pastBanner.classList.add('hidden');
+                }
+            }
 
             if (banner) {
                 if (isLocked) {
@@ -5600,6 +5662,10 @@
                     btnSticky.disabled = true;
                     btnSticky.className = 'px-3.5 py-2.5 rounded-xl bg-dark-800 text-gray-500 font-bold text-xs flex items-center gap-1.5 cursor-not-allowed border border-dark-700';
                     btnSticky.innerHTML = '<i data-lucide="lock" class="w-3.5 h-3.5 text-emerald-400"></i><span>Илгээгдсэн</span>';
+                } else if (isPastReadOnly) {
+                    btnSticky.disabled = true;
+                    btnSticky.className = 'px-3.5 py-2.5 rounded-xl bg-sky-950/60 border border-sky-500/30 text-sky-300 font-bold text-xs flex items-center gap-1.5 cursor-not-allowed opacity-85';
+                    btnSticky.innerHTML = '<i data-lucide="eye" class="w-3.5 h-3.5"></i><span>Зөвхөн харах</span>';
                 } else {
                     btnSticky.disabled = false;
                     btnSticky.className = 'px-3.5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 active:scale-95 text-white font-bold text-xs flex items-center gap-1.5 shadow-md shadow-blue-600/25 transition-all';
@@ -5612,6 +5678,10 @@
                     btnList.disabled = true;
                     btnList.className = 'w-full py-2.5 rounded-xl bg-dark-800 text-gray-500 font-bold text-xs flex items-center justify-center gap-2 cursor-not-allowed border border-dark-700';
                     btnList.innerHTML = '<i data-lucide="lock" class="w-4 h-4 text-emerald-400"></i><span>Нягтлан руу илгээгдсэн (Түгжигдсэн)</span>';
+                } else if (isPastReadOnly) {
+                    btnList.disabled = true;
+                    btnList.className = 'w-full py-2.5 rounded-xl bg-sky-950/50 border border-sky-500/30 text-sky-300 font-bold text-xs flex items-center justify-center gap-2 cursor-not-allowed';
+                    btnList.innerHTML = '<i data-lucide="eye" class="w-4 h-4"></i><span>Өмнөх өдөр • Зөвхөн харах горим</span>';
                 } else {
                     btnList.disabled = false;
                     btnList.className = 'w-full py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 active:scale-95 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-md shadow-blue-600/20 transition-all';
@@ -5625,6 +5695,8 @@
         function openSubmitShiftModal() {
             const date = document.getElementById('bar-date-input').value;
             const club = store.clubs.find(c => String(c.id) === String(currentClubId));
+
+            if (!guardBartenderActiveDate(date)) return;
 
             if (isShiftLocked(currentClubId, date)) {
                 showToast('Энэ өдрийн бүртгэл аль хэдийн нягтлан руу илгээгдэж түгжигдсэн байна!', true, 'Түгжигдсэн өдөр');
@@ -6403,8 +6475,8 @@
 
             const shiftDateStr = getBusinessDateStr();
             let entryDate = document.getElementById('bar-date-input').value;
-            if (currentUser && currentUser.role === 'bartender') {
-                entryDate = shiftDateStr;
+            if (!guardBartenderActiveDate(entryDate)) {
+                return;
             }
 
             if (currentUser && currentUser.role === 'bartender' && isShiftLocked(currentClubId, entryDate)) {
@@ -7029,8 +7101,8 @@
 
             const shiftDateStr = getBusinessDateStr();
             let entryDate = document.getElementById('bar-date-input').value;
-            if (currentUser && currentUser.role === 'bartender') {
-                entryDate = shiftDateStr;
+            if (!guardBartenderActiveDate(entryDate)) {
+                return;
             }
 
             if (currentUser && currentUser.role === 'bartender' && isShiftLocked(currentClubId, entryDate)) {
@@ -7121,8 +7193,8 @@
 
             const shiftDateStr = getBusinessDateStr();
             let entryDate = document.getElementById('bar-date-input').value;
-            if (currentUser && currentUser.role === 'bartender') {
-                entryDate = shiftDateStr;
+            if (!guardBartenderActiveDate(entryDate)) {
+                return;
             }
 
             if (currentUser && currentUser.role === 'bartender' && isShiftLocked(currentClubId, entryDate)) {
@@ -7764,8 +7836,8 @@
 
             const shiftDateStr = getBusinessDateStr();
             let entryDate = document.getElementById('bar-date-input')?.value || shiftDateStr;
-            if (currentUser && currentUser.role === 'bartender') {
-                entryDate = shiftDateStr;
+            if (!guardBartenderActiveDate(entryDate)) {
+                return;
             }
 
             if (currentUser && currentUser.role === 'bartender' && isShiftLocked(currentClubId, entryDate)) {
