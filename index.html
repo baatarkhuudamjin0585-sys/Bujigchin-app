@@ -1212,8 +1212,8 @@
                     </button>
                 </div>
 
-                <!-- Export Excel Button -->
-                <button onclick="exportToExcel()" 
+                <!-- Export Excel Button (Accountant only) -->
+                <button id="btn-export-excel" onclick="exportToExcel()" 
                     class="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-dark-850 hover:bg-dark-800 text-emerald-400 border border-dark-700 text-xs font-bold transition-all shadow">
                     <i data-lucide="file-spreadsheet" class="w-4 h-4"></i>
                     <span>Банкны шилжүүлгийн Excel татах</span>
@@ -1364,12 +1364,12 @@
                     <div class="flex items-center gap-2 flex-wrap">
                         <input type="text" id="dancer-search-input" oninput="filterDancersTable()" placeholder="Нэр, данс, утсаар хайх..."
                             class="flex-1 min-w-[140px] bg-dark-900 border border-dark-800 rounded-lg px-3 py-2 text-xs text-gray-200">
-                        <button type="button" onclick="downloadDancersTemplateExcel()"
+                        <button type="button" id="btn-dancer-template-dl" onclick="downloadDancersTemplateExcel()"
                             class="px-2.5 py-2 rounded-lg bg-dark-800 hover:bg-dark-750 text-emerald-400 border border-emerald-500/30 font-bold text-xs flex items-center gap-1.5 shrink-0 active:scale-95 transition-all shadow-sm" title="Одоогийн бүжигчдийн жагсаалттай Excel загвар татах">
                             <i data-lucide="download" class="w-3.5 h-3.5"></i>
                             <span>Загвар татах</span>
                         </button>
-                        <button type="button" onclick="document.getElementById('dancer-excel-file-input').click()"
+                        <button type="button" id="btn-dancer-excel-ul" onclick="document.getElementById('dancer-excel-file-input').click()"
                             class="px-2.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-gray-950 font-bold text-xs flex items-center gap-1.5 shrink-0 active:scale-95 transition-all shadow-sm" title="Утасны дугаартай Excel файлаа оруулж шинэчлэх">
                             <i data-lucide="upload" class="w-3.5 h-3.5"></i>
                             <span>Excel-ээр оруулах</span>
@@ -4678,18 +4678,44 @@
             const dateLockBadge = document.getElementById('bar-date-lock-badge');
             const shiftDateStr = getBusinessDateStr();
 
+            const btnExportExcel = document.getElementById('btn-export-excel');
+            const btnDancerTpl = document.getElementById('btn-dancer-template-dl');
+            const btnDancerUl = document.getElementById('btn-dancer-excel-ul');
+            const subTaxipr = document.getElementById('admin-subtab-taxipr');
+            const subTariffs = document.getElementById('admin-subtab-tariffs');
+            const subUsers = document.getElementById('admin-subtab-users');
+
             if (user.role === 'admin') {
                 // Admin has access to both tabs and all branches, and can pick ANY date
                 adminTabs.classList.remove('hidden');
                 clubSelectLabel.textContent = 'Салбар сонгох:';
                 currentClubId = store.clubs[0]?.id || 1;
 
+                if (btnExportExcel) btnExportExcel.classList.remove('hidden');
+                if (btnDancerTpl) btnDancerTpl.classList.remove('hidden');
+                if (btnDancerUl) btnDancerUl.classList.remove('hidden');
+                if (subTaxipr) subTaxipr.classList.remove('hidden');
+                if (subTariffs) subTariffs.classList.remove('hidden');
+                if (subUsers) subUsers.classList.remove('hidden');
+
                 dateInput.disabled = false;
                 dateInput.removeAttribute('max');
                 dateInput.classList.remove('opacity-60', 'cursor-not-allowed');
                 if (dateLockBadge) dateLockBadge.classList.add('hidden');
+            } else if (user.role === 'manager') {
+                // Branch Manager: ONLY Branch Report (Тайлан) & Dancer Management (Бүжигчид), NO Bartender entry
+                adminTabs.classList.add('hidden');
+                currentClubId = parseInt(user.club_id) || 1;
+                clubSelectLabel.textContent = 'Таны харьяа салбар:';
+
+                if (btnExportExcel) btnExportExcel.classList.add('hidden');
+                if (btnDancerTpl) btnDancerTpl.classList.add('hidden');
+                if (btnDancerUl) btnDancerUl.classList.add('hidden');
+                if (subTaxipr) subTaxipr.classList.add('hidden');
+                if (subTariffs) subTariffs.classList.add('hidden');
+                if (subUsers) subUsers.classList.add('hidden');
             } else {
-                // Bartender or Manager: ONLY bartender tab, branch locked, can view past dates (read-only) up to active shift date
+                // Bartender: ONLY bartender tab, branch locked, can view past dates (read-only) up to active shift date
                 adminTabs.classList.add('hidden');
                 currentClubId = parseInt(user.club_id) || 1;
                 clubSelectLabel.textContent = 'Таны харьяа салбар:';
@@ -4708,8 +4734,13 @@
             resetEntryForm();
             loadDailyRecords();
 
-            // Default to bartender view
-            switchTab('bartender');
+            // Default view by role
+            if (user.role === 'manager') {
+                activeAdminSubtab = 'report';
+                switchTab('admin');
+            } else {
+                switchTab('bartender');
+            }
             lucide.createIcons();
         }
 
@@ -4765,6 +4796,17 @@
                 const modalDriverClub = document.getElementById('modal-driver-club');
                 if (modalDriverClub) modalDriverClub.add(new Option(c.name, c.id));
             });
+
+            if (reportFilter) {
+                if (currentUser && currentUser.role === 'manager' && currentUser.club_id && currentUser.club_id !== 'all') {
+                    reportFilter.value = String(currentUser.club_id);
+                    reportFilter.disabled = true;
+                    reportFilter.classList.add('opacity-75', 'cursor-not-allowed');
+                } else {
+                    reportFilter.disabled = false;
+                    reportFilter.classList.remove('opacity-75', 'cursor-not-allowed');
+                }
+            }
         }
 
         function selectClub(clubId) {
@@ -8245,6 +8287,9 @@
         // ================= TABS SWITCHING =================
         function switchTab(tab) {
             playFeedback("tab");
+            if (currentUser && currentUser.role === 'manager' && tab === 'bartender') {
+                tab = 'admin';
+            }
             const btnBartender = document.getElementById('tab-btn-bartender');
             const btnAdmin = document.getElementById('tab-btn-admin');
             const viewBartender = document.getElementById('view-bartender');
@@ -8275,6 +8320,9 @@
 
         function switchAdminSection(sec) {
             playFeedback("tab");
+            if (currentUser && currentUser.role === 'manager' && sec !== 'report' && sec !== 'dancers') {
+                sec = 'report';
+            }
             activeAdminSubtab = sec;
             ['report', 'dancers', 'taxipr', 'tariffs', 'users'].forEach(t => {
                 const btn = document.getElementById(`admin-subtab-${t}`);
@@ -8325,7 +8373,10 @@
         }
 
         function loadAdminReport() {
-            const clubId = document.getElementById('report-club-filter').value;
+            const clubFilterEl = document.getElementById('report-club-filter');
+            const clubId = (currentUser && currentUser.role === 'manager' && currentUser.club_id && currentUser.club_id !== 'all')
+                ? String(currentUser.club_id)
+                : clubFilterEl.value;
             const startDate = document.getElementById('report-start-date').value;
             const endDate = document.getElementById('report-end-date').value;
 
@@ -8888,14 +8939,24 @@
             if (!listEl) return;
             const search = (document.getElementById('dancer-search-input')?.value || '').toLowerCase().trim();
 
-            const totalActive = store.dancers.filter(d => d.is_active !== 0).length;
+            const isManagerRestricted = currentUser && currentUser.role === 'manager' && currentUser.club_id && currentUser.club_id !== 'all';
+            const managerClubId = isManagerRestricted ? parseInt(currentUser.club_id) : null;
+
+            const activeDancers = store.dancers.filter(d => {
+                if (d.is_active === 0) return false;
+                if (isManagerRestricted) {
+                    return parseInt(d.club_id) === managerClubId || (Array.isArray(d.clubs) && d.clubs.includes(managerClubId));
+                }
+                return true;
+            });
+
+            const totalActive = activeDancers.length;
             const totalBadge = document.getElementById('dancers-total-badge');
             const filterStat = document.getElementById('dancers-filter-stat');
 
             if (totalBadge) totalBadge.textContent = `${totalActive} бүжигчин`;
 
-            let filtered = store.dancers.filter(d => {
-                if (d.is_active === 0) return false;
+            let filtered = activeDancers.filter(d => {
                 return !search || 
                     (d.stage_name || '').toLowerCase().includes(search) ||
                     (d.real_name || '').toLowerCase().includes(search) ||
@@ -8916,7 +8977,7 @@
                 return;
             }
 
-            const canDeleteDancer = currentUser && currentUser.role === 'admin';
+            const canDeleteDancer = currentUser && (currentUser.role === 'admin' || currentUser.role === 'manager');
             filtered.forEach((d, idx) => {
                 const div = document.createElement('div');
                 div.className = 'px-3 py-2 flex items-center justify-between hover:bg-dark-850/40 transition-colors';
@@ -9212,8 +9273,8 @@
         }
 
         function deleteDancer(id) {
-            if (currentUser && currentUser.role === 'bartender') {
-                showToast('Бармен бүжигчин устгах эрхгүй! Зөвхөн ерөнхий нягтлан устгах эрхтэй.', true, 'Хандах эрхгүй');
+            if (currentUser && currentUser.role !== 'admin' && currentUser.role !== 'manager') {
+                showToast('Бармен бүжигчин устгах эрхгүй! Зөвхөн менежер болон ерөнхий нягтлан устгах эрхтэй.', true, 'Хандах эрхгүй');
                 return;
             }
             if (!confirm('Энэ бүжигчнийг устгах уу?')) return;
