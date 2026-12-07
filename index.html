@@ -4317,7 +4317,23 @@
                         changed = true;
                     }
                 }
-                if (usersList && usersList.length > 0 && JSON.stringify(usersList) !== JSON.stringify(store.users)) { store.users = usersList; changed = true; }
+                if (usersList && usersList.length > 0 && JSON.stringify(usersList) !== JSON.stringify(store.users)) {
+                    store.users = usersList;
+                    changed = true;
+                    if (currentUser) {
+                        const freshUser = usersList.find(u => String(u.id) === String(currentUser.id));
+                        if (freshUser && (freshUser.role !== currentUser.role || String(freshUser.club_id) !== String(currentUser.club_id) || freshUser.is_blocked !== currentUser.is_blocked)) {
+                            localStorage.setItem(AUTH_USER_KEY, JSON.stringify(freshUser));
+                            if (freshUser.is_blocked) {
+                                localStorage.removeItem(AUTH_USER_KEY);
+                                currentUser = null;
+                                showLoginScreen();
+                            } else {
+                                applyLoginSession(freshUser);
+                            }
+                        }
+                    }
+                }
 
                 try {
                     const { data: empsList } = await supabaseClient.from('employees').select('*').order('name', { ascending: true });
