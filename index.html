@@ -8336,13 +8336,15 @@
 
         function switchAdminSection(sec) {
             playFeedback("tab");
-            if (currentUser && currentUser.role === 'manager' && sec !== 'report' && sec !== 'dancers') {
+            const isManager = currentUser && currentUser.role === 'manager';
+            if (isManager && sec !== 'report' && sec !== 'dancers') {
                 sec = 'report';
             }
             activeAdminSubtab = sec;
             ['report', 'dancers', 'taxipr', 'tariffs', 'users'].forEach(t => {
                 const btn = document.getElementById(`admin-subtab-${t}`);
                 const el = document.getElementById(`admin-sec-${t}`);
+                const hideForManager = isManager && (t === 'taxipr' || t === 'tariffs' || t === 'users');
                 if (btn && el) {
                     if (t === sec) {
                         btn.className = 'flex-1 py-1.5 rounded-md font-medium text-center bg-amber-500/10 text-amber-400 border border-amber-500/30';
@@ -8350,6 +8352,9 @@
                     } else {
                         btn.className = 'flex-1 py-1.5 rounded-md font-medium text-center text-gray-400 hover:text-gray-200';
                         el.classList.add('hidden');
+                    }
+                    if (hideForManager) {
+                        btn.classList.add('hidden');
                     }
                 }
             });
