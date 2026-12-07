@@ -5463,12 +5463,12 @@
                 div.className = 'px-3 py-2 flex items-center justify-between hover:bg-dark-850/40';
 
                 const details = [];
-                if (r.tip_qty > 0) details.push(`Тип:${r.tip_qty}`);
-                if (r.wine_reg_qty > 0) details.push(`Э.Вай:${formatQty(r.wine_reg_qty)}`);
-                if (r.wine_exp_qty > 0) details.push(`Ү.Вай:${formatQty(r.wine_exp_qty)}`);
-                if (r.sit_reg_qty > 0) details.push(`Э.Суу:${r.sit_reg_qty}`);
-                if (r.sit_drink_qty > 0) details.push(`У.Суу:${r.sit_drink_qty}`);
-                if (r.extra_qty > 0) details.push(`Ext:${r.extra_qty}`);
+                if (r.tip_qty > 0) details.push(`Tip: ${r.tip_qty}`);
+                if (r.wine_reg_qty > 0) details.push(`Энгийн Wine: ${formatQty(r.wine_reg_qty)}`);
+                if (r.wine_exp_qty > 0) details.push(`Үнэтэй Wine: ${formatQty(r.wine_exp_qty)}`);
+                if (r.sit_reg_qty > 0) details.push(`Энгийн суулт: ${r.sit_reg_qty}`);
+                if (r.sit_drink_qty > 0) details.push(`Уулттай суулт: ${r.sit_drink_qty}`);
+                if (r.extra_qty > 0) details.push(`Extra: ${r.extra_qty}`);
 
                 const isPastRecord = r.date !== shiftDateStr;
                 const canDeleteThisRecord = currentUser && (currentUser.role === 'admin' || (currentUser.role === 'bartender' && !isPastRecord && !isLocked));
@@ -8642,7 +8642,7 @@
                 let penaltyNotesHtml = '';
                 if (r.total_penalty > 0) {
                     penaltyBadge = `<span class="text-[9px] px-1.5 py-0.5 rounded font-bold bg-rose-500/15 text-rose-400 border border-rose-500/30">Торгууль: -${formatMNT(r.total_penalty)}</span>`;
-                    penaltyStat = `<span class="text-rose-400 font-bold">• Тор: -${formatMNT(r.total_penalty)}</span>`;
+                    penaltyStat = `<span class="text-rose-400 font-bold">• Торгууль: -${formatMNT(r.total_penalty)}</span>`;
                     if (r.penalty_notes && r.penalty_notes.length > 0) {
                         const uniqueNotes = Array.from(new Set(r.penalty_notes)).join(', ');
                         penaltyNotesHtml = `<div class="text-[9px] text-rose-300/80 font-mono mt-0.5 truncate flex items-center gap-1">
@@ -8651,29 +8651,36 @@
                     }
                 }
 
-                let sitsInfo = '';
-                if ((r.total_sit_reg_qty || 0) > 0 || (r.total_sit_drink_qty || 0) > 0 || (r.total_extra || 0) > 0) {
-                    sitsInfo = ` • Суу:${r.total_sit_reg_qty || 0}/${r.total_sit_drink_qty || 0}`;
-                    if (r.total_extra) {
-                        sitsInfo += ` • Ex:${formatMNT(r.total_extra)}`;
-                    }
-                }
+                const breakdownParts = [];
+                if (r.total_tip_qty > 0) breakdownParts.push(`Tip: ${r.total_tip_qty}`);
+                if (r.total_wine_reg_qty > 0) breakdownParts.push(`Энгийн Wine: ${formatQty(r.total_wine_reg_qty)}`);
+                if (r.total_wine_exp_qty > 0) breakdownParts.push(`Үнэтэй Wine: ${formatQty(r.total_wine_exp_qty)}`);
+                if (r.total_sit_reg_qty > 0) breakdownParts.push(`Энгийн суулт: ${r.total_sit_reg_qty}`);
+                if (r.total_sit_drink_qty > 0) breakdownParts.push(`Уулттай суулт: ${r.total_sit_drink_qty}`);
+                if (r.total_extra > 0) breakdownParts.push(`Extra: ${formatMNT(r.total_extra)}`);
+                const breakdownText = breakdownParts.join(' • ') || 'Tip: 0';
 
+                div.className = 'p-3 hover:bg-dark-850/40 space-y-1';
                 div.innerHTML = `
-                    <div class="flex-1 pr-2">
-                        <div class="flex items-center gap-1.5 flex-wrap">
-                            <span class="font-bold text-gray-100">${r.stage_name}</span>
-                            ${clubBadge}
-                            ${penaltyBadge}
-                            <span class="text-[10px] text-gray-400 font-medium">${r.real_name || ''}</span>
+                    <div class="flex items-start justify-between gap-2">
+                        <div class="flex-1 min-w-0">
+                            <div class="flex items-center gap-1.5 flex-wrap">
+                                <span class="font-bold text-gray-100">${r.stage_name}</span>
+                                ${clubBadge}
+                                ${penaltyBadge}
+                                <span class="text-[10px] text-gray-400 font-medium">${r.real_name || ''}</span>
+                            </div>
+                            <div class="text-[10px] text-amber-400/90 font-mono mt-0.5">${r.bank_account || '-'} • ${r.shifts_count} ээлж</div>
                         </div>
-                        <div class="text-[10px] text-amber-400/90 font-mono mt-0.5">${r.bank_account || '-'} • ${r.shifts_count} ээлж</div>
-                        ${penaltyNotesHtml}
+                        <div class="text-right shrink-0">
+                            <div class="font-bold font-mono text-emerald-400 text-sm">${formatMNT(r.grand_total)}</div>
+                        </div>
                     </div>
-                    <div class="text-right shrink-0">
-                        <div class="font-bold font-mono text-emerald-400 text-sm">${formatMNT(r.grand_total)}</div>
-                        <div class="text-[9px] text-gray-400 font-mono">Tip:${r.total_tip_qty} • Wai:${formatQty(r.total_wine_reg_qty + r.total_wine_exp_qty)}${sitsInfo}${penaltyStat}</div>
+                    <div class="text-[10px] text-gray-300/90 font-mono flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                        <span>${breakdownText}</span>
+                        ${penaltyStat}
                     </div>
+                    ${penaltyNotesHtml}
                 `;
                 listEl.appendChild(div);
             });
