@@ -8716,7 +8716,6 @@
             // 5. Staff Tips & Service Charge List in Report
             const staffListEl = document.getElementById('admin-report-staff-list');
             const staffSumBadge = document.getElementById('admin-report-staff-summary');
-            const staffTotalAmt = staffTips.reduce((s, r) => s + (r.amount || 0), 0);
             if (staffSumBadge) {
                 staffSumBadge.textContent = `${staffTips.length} бичилт • ${formatMNT(staffTotalAmt)}`;
             }
